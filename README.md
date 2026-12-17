@@ -1,14 +1,21 @@
-# MS-EEGNet–TCN–HBSI
+# CHB-MIT 四通道癫痫预测与时间顺序消融
 
-癫痫 EEG 研究仓库：连续信号预处理、上游模型输出的因果后处理与诊断可视化。
-本仓库不是经过临床验证的医疗设备；旧状态分类概率不等于未来 60 分钟发作概率。
+[阶段总结](reports/chbmit/CHBMIT_STAGE_SUMMARY.md) · [九个主题的研究报告](reports/chbmit/README.md) · [源码导航](src/README.md) · [多分辨率对比图](reports/chbmit/09_resolution/comparison.png)
 
-## 当前状态
+本分支基于 long-context-forecast，研究患者内跨发作预测。固定四导联、过去 5 分钟、未来 15 分钟、30 秒更新间隔，在 4 个开发病例的 7 次验证发作上比较 TCN、功率回归、记录背景与不同时间分辨率。5 秒功率输入的原序 AUC 为 0.6156，验证时重排后为 0.6151。当前结果未显示稳定的顺序优势，不能推断临床有效性。
 
-- `src/hbsm_loso/`：保留本地已修改的 HSMM、BOCPD 和交付接口。本次仅调整入口及输出路径，不改变其数学逻辑。
-- `src/preprocessing/`：从 GitHub 提交 `016f70f3d08553f41196af5b4921af2102de936f` 整理的旧版预处理。仍采用人为状态标签，不是新的事件预测实现。
-- MS-EEGNet/TCN 训练 notebook 不在该远端提交中；用户微信目录中的原文件没有擅自移动或复制进来。
-- `src/forecasting/`：新增“过去 15 分钟 → 未来 60 分钟事件风险”的双分支 EEGNet–TCN 实验，含索引、训练、推理与测试。见 [长窗口实验说明](docs/LONG_CONTEXT_FORECAST.md)。尚未完成真实患者训练及临床有效性验证。
+## 新研究的安装与复核
+
+~~~shell
+python -m pip install -e ".[chbmit,dev]"
+python -m pytest tests src/forecasting/tests src/preprocessing/tests
+~~~
+
+分支提供源码、测试、实验方案、报告和病例宏平均结果。原始 EEG、训练缓存、权重、逐端点预测和个体信号图留在本地。单元测试无需 EEG。复跑完整研究需准备 [CHB-MIT](https://physionet.org/content/chbmit/1.0.0/) 原始文件及本次开发集清单。第一阶段读取 data 下的 EDF 和 outputs/clean_forecast_20261106_v2 下的 records.json、events.json、policy.json。这些历史清单未发布，缺少它们时不能直接复现相同队列。详见[清洗规则](src/preprocessing/FORECAST_CLEAN.md)。
+
+## 继承的通用预测与 HBSI 工具
+
+下文为原有工具的目录和使用说明。四通道研究的命令和任务定义以各主题报告为准。
 
 ## 目录
 

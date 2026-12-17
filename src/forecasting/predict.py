@@ -12,7 +12,7 @@ from torch.utils.data import DataLoader
 from .config import ForecastConfig
 from .dataset import ForecastDataset, load_index
 from .features import FeatureScaler
-from .metrics import probability_metrics
+from .metrics import calibration_bins, probability_metrics
 from .models import LongContextForecaster
 from .train import choose_device, write_json
 
@@ -51,6 +51,10 @@ def predict(checkpoint_path, index_path, output_dir, split="test", device="auto"
     metrics = probability_metrics(observed["target"].to_numpy(), observed["risk"].to_numpy(), payload["train_prevalence"]) if len(observed) else None
     summary = {"split": split, "input_eligible_count": len(frame), "observed_count": len(observed),
                "censored_count": len(frame) - len(observed), "endpoint_metrics": metrics,
+               "reliability_bins": calibration_bins(observed["target"].to_numpy(), observed["risk"].to_numpy()) if len(observed) else [],
+               "per_subject_metrics": [
+                   {"subject_id": subject, **probability_metrics(group["target"].to_numpy(), group["risk"].to_numpy(), payload["train_prevalence"])}
+                   for subject, group in observed.groupby("subject_id", sort=True)],
                "warning": "Uncalibrated model estimates. Endpoint metrics are not event sensitivity or clinical validation.",
                "protocol": config.protocol()}
     out.mkdir(parents=True, exist_ok=False)

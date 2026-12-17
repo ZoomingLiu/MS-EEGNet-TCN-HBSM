@@ -46,3 +46,8 @@ final_hbsi_results/
 /configs/*.local.yaml
 Thumbs.db
 .DS_Store
+
+# CHB-MIT research notes and aggregate results
+!/reports/chbmit/**/*.md
+!/reports/chbmit/09_resolution/comparison.png
+!/reports/chbmit/*/results/macro.csv

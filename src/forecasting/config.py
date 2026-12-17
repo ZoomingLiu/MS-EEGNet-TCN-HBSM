@@ -14,8 +14,8 @@ class ForecastConfig:
                             "FP2-F4", "F4-C4", "C4-P4", "P4-O2", "FP2-F8", "F8-T8", "T8-P8", "P8-O2",
                             "FZ-CZ", "CZ-PZ", "P7-T7", "T7-FT9", "FT9-FT10", "FT10-T8")
     history_minutes: int = 15
-    horizon_minutes: int = 60
-    endpoint_stride_seconds: int = 60
+    horizon_minutes: int = 15
+    endpoint_stride_seconds: int = 30
     window_seconds: int = 5
     postictal_seconds: int = 3600
     filter_warmup_seconds: float = 2.0
@@ -87,7 +87,8 @@ class ForecastConfig:
     def protocol(self):
         names = ("sample_rate", "channel_names", "history_minutes", "horizon_minutes", "endpoint_stride_seconds",
                  "window_seconds", "postictal_seconds", "filter_warmup_seconds")
-        return {name: list(getattr(self, name)) if isinstance(getattr(self, name), tuple) else getattr(self, name) for name in names}
+        return {**{name: list(getattr(self, name)) if isinstance(getattr(self, name), tuple) else getattr(self, name) for name in names},
+                "postictal_scope": "entire_history_v2"}
 
     @classmethod
     def from_dict(cls, values):

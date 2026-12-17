@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from .config import ForecastConfig, load_config
+from .coverage import coverage_report
 
 
 def file_sha256(path):
@@ -84,11 +85,15 @@ def read_events(path, records):
     required = {"subject_id", "session_id", "onset_sec", "offset_sec"}
     if not required.issubset(events.columns) or events[list(required)].isna().any().any():
         raise ValueError(f"Event CSV needs columns {sorted(required)}; use a header-only CSV for no events")
-    result = []
+    result, identities = [], set()
     for e in events.to_dict("records"):
         start, end = float(e["onset_sec"]), float(e["offset_sec"])
         if not np.isfinite([start, end]).all() or not 0 <= start < end:
             raise ValueError("Invalid seizure onset/offset")
+        identity = (e["subject_id"], e["session_id"], start)
+        if identity in identities:
+            raise ValueError("Duplicate seizure onset in one subject/session; verify the event catalog")
+        identities.add(identity)
         matching = [r for r in records if (r["subject_id"], r["session_id"]) == (e["subject_id"], e["session_id"])]
         if not any(r["start_sec"] <= start < r["end_sec"] for r in matching):
             raise ValueError("Seizure onset outside recorded intervals; verify event/session alignment")
@@ -151,8 +156,11 @@ def build_index(records, events, config: ForecastConfig):
             if segments is None:
                 counts["incomplete_history_or_split_boundary"] += 1
                 continue
-            if any((e["onset_sec"] <= t < e["offset_sec"] + config.postictal_seconds)
-                   or (e["onset_sec"] < t and e["offset_sec"] > left) for e in group_events):
+            # Exclusion applies to the entire input, not just its endpoint.
+            # At offset+postictal, a 15-minute history still contains 15 minutes
+            # of excluded EEG. Preserve all seizures, including clustered ones.
+            if any(e["onset_sec"] <= t and left < e["offset_sec"] + config.postictal_seconds
+                   for e in group_events):
                 counts["ictal_or_postictal_input"] += 1
                 continue
             observed = covered_segments(records, ids, t, right, anchor["split"], config, False) is not None
@@ -178,6 +186,7 @@ def prepare(records_path, events_path, output, config):
     records = read_records(records_path, config)
     index = build_index(records, read_events(events_path, records), config)
     index["provenance"] = {"records_csv_sha256": file_sha256(records_path), "events_csv_sha256": file_sha256(events_path)}
+    index["coverage"] = coverage_report(index)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(index, ensure_ascii=False, allow_nan=False), encoding="utf-8")
     return index
@@ -192,6 +201,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     index = prepare(args.records, args.events, args.output, load_config(args.config))
     print(json.dumps(index["audit"], indent=2))
+    print(json.dumps(index["coverage"], indent=2))
     if not any(r["target_observed"] for r in index["rows"]):
         print("WARNING: no fully observed labels. Reconsider the protocol; do NOT turn unknowns into negatives.")
 

@@ -16,7 +16,7 @@ from .features import minute_power_features
 def load_index(path, config):
     index = json.loads(Path(path).read_text(encoding="utf-8"))
     if index.get("schema_version") != 1 or index.get("protocol") != config.protocol():
-        raise ValueError("Index/config protocol mismatch; rebuild the index for this history/horizon")
+        raise ValueError("Index/config protocol mismatch; rebuild for this history/horizon and whole-history postictal exclusion")
     for row in index["rows"]:
         if row["split"] not in {"train", "validation", "test"} or (row["target"] not in (0, 1) if row["target_observed"] else row["target"] != -1):
             raise ValueError("Invalid split or censored target encoding")

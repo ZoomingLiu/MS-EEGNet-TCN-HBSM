@@ -71,7 +71,16 @@ def run_epoch(model, loader, device, optimizer=None, config=None):
     return total_loss / count, np.asarray(all_y, dtype=int), np.asarray(all_p)
 
 
-def train(index_path, config, output_dir):
+def train(index_path, config, output_dir, *, checkpoint_epochs=()):
+    """Train as before; optionally save predeclared epoch snapshots for evaluation.
+
+    Snapshots contain model/scaler state, not optimizer state for resuming. Saving
+    them does not change early stopping, random sampling, or model selection.
+    """
+    checkpoint_epochs = tuple(checkpoint_epochs)
+    if (any(isinstance(e, bool) or not isinstance(e, int) or not 1 <= e <= config.epochs
+            for e in checkpoint_epochs) or len(set(checkpoint_epochs)) != len(checkpoint_epochs)):
+        raise ValueError("checkpoint_epochs must be unique integers within the training budget")
     index = load_index(index_path, config)
     training = ForecastDataset(index, config, "train")
     validation = ForecastDataset(index, config, "validation")
@@ -110,6 +119,9 @@ def train(index_path, config, output_dir):
     out.mkdir(parents=True, exist_ok=False)
     write_json(out / "config.json", config.to_dict())
     write_json(out / "scaler.json", scaler.to_dict())
+    if checkpoint_epochs:
+        write_json(out / "checkpoint_schedule.json", {"epochs": sorted(checkpoint_epochs),
+                   "purpose": "Predeclared evaluation snapshots; not resumable optimizer checkpoints"})
     baseline = float(np.mean(targets))
     history, best_brier, bad_epochs = [], float("inf"), 0
     for epoch in range(config.epochs):
@@ -119,19 +131,23 @@ def train(index_path, config, output_dir):
         history.append({"epoch": epoch + 1, "train_bce": train_loss, "validation_bce": val_loss, "validation": scores})
         write_json(out / "history.json", history)
         print(json.dumps(history[-1]), flush=True)
-        if scores["brier"] < best_brier:
+        improved = scores["brier"] < best_brier
+        if improved:
             best_brier, bad_epochs = scores["brier"], 0
+        else:
+            bad_epochs += 1
+        if improved or epoch + 1 in checkpoint_epochs:
             payload = {"schema_version": 1, "config": config.to_dict(), "model_state": model.state_dict(),
                        "scaler": scaler.to_dict(), "train_index_signature": signature, "train_prevalence": baseline,
                        "epoch": epoch + 1, "validation_metrics": scores, "probability_calibrated": False,
                        "torch_version": str(torch.__version__), "numpy_version": str(np.__version__)}
-            temporary = out / "best.partial.pt"
-            torch.save(payload, temporary)
-            temporary.replace(out / "best.pt")
-        else:
-            bad_epochs += 1
-            if bad_epochs >= config.patience:
-                break
+            names = (["best"] if improved else []) + ([f"epoch_{epoch + 1:04d}"] if epoch + 1 in checkpoint_epochs else [])
+            for name in names:
+                temporary = out / f"{name}.partial.pt"
+                torch.save(payload, temporary)
+                temporary.replace(out / f"{name}.pt")
+        if bad_epochs >= config.patience:
+            break
     return out / "best.pt"
 
 
